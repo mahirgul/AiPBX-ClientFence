@@ -1,0 +1,32 @@
+{% if service.plugin == 'AiPbxSip' and order.status == 'active' %}
+<section class="card mb-4" id="aipbx-sip-service" data-order-id="{{ order.id }}">
+    <div class="card-body">
+        <h2 class="h5">{{ 'SIP service'|trans }}</h2>
+        <button class="btn btn-primary" type="button" data-aipbx-pair>{{ 'Generate mobile pairing link'|trans }}</button>
+        <p class="mt-3 mb-0" aria-live="polite" data-aipbx-extension></p>
+        <a class="btn btn-outline-primary mt-2" rel="noreferrer" target="_blank" hidden data-aipbx-link>
+            {{ 'Open pairing link or scan the QR code'|trans }}
+        </a>
+    </div>
+</section>
+<script nonce="{{ csp_nonce }}">
+    (() => {
+        const card = document.getElementById('aipbx-sip-service');
+        const button = card.querySelector('[data-aipbx-pair]');
+        const link = card.querySelector('[data-aipbx-link]');
+        button.addEventListener('click', () => {
+            button.disabled = true;
+            ClientFence.api.client.post('servicecustom/call', {order_id: card.dataset.orderId, method: 'pairing'}, (result) => {
+                button.disabled = false;
+                if (typeof result.url !== 'string' || !result.url.startsWith('https://')) return;
+                card.querySelector('[data-aipbx-extension]').textContent = result.extension;
+                link.href = result.url;
+                link.hidden = false;
+            }, (error) => {
+                button.disabled = false;
+                ClientFence.message(error.message, 'error');
+            });
+        });
+    })();
+</script>
+{% endif %}
