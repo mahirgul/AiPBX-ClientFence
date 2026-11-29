@@ -8,9 +8,10 @@ its extension so the order can be reopened safely.
 ## Pilot setup
 
 Use ClientFence 1.0.63 and AiPBX 1.82.7 or newer with
-`/api/v1/clientfence/{order_id}`. On the AiPBX pilot server, add these
-settings to `/etc/ai-pbx.env`, replacing the example values with your allocation
-and calling policy:
+`/api/v1/clientfence/{order_id}`. Starting with AiPBX 1.82.8, the optional
+community **ClientFence SIP Orders** plugin takes its configuration from
+**Integrations → Plugins** when enabled. For environment-file configuration,
+add these settings to `/etc/ai-pbx.env` on the PBX:
 
 ```dotenv
 AIPBX_CLIENTFENCE_EXTENSION_START=42000
@@ -19,7 +20,7 @@ AIPBX_CLIENTFENCE_PERMISSION_GROUP=4
 AIPBX_CLIENTFENCE_OUTBOUND_GROUP=10
 ```
 
-Reserve the range for ClientFence. Set up a **restricted** calling permission
+Reserve the range for ClientFence. Set up a **default-deny** calling permission
 group and the outbound route group before accepting orders. Create one API token
 with only `clientfence:write`, scoped to the ClientFence server's source IP.
 Keep the same token record for existing orders. Keep the credential off product
