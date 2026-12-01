@@ -7,8 +7,8 @@ its extension so the order can be reopened safely.
 
 ## Pilot setup
 
-Use ClientFence 1.0.63 and AiPBX 1.82.7 or newer with
-`/api/v1/clientfence/{order_id}`. Starting with AiPBX 1.82.8, the optional
+Use ClientFence 1.0.63 and AiPBX 1.82.12 or newer with
+`/api/v1/clientfence/{order_id}`. Starting with AiPBX 1.82.12, the optional
 community **ClientFence SIP Orders** plugin takes its configuration from
 **Integrations → Plugins** when enabled. For environment-file configuration,
 add these settings to `/etc/ai-pbx.env` on the PBX:
@@ -47,10 +47,15 @@ return [
    merge the AiPBX section into it.
 4. Activate the order in ClientFence. In AiPBX, open **Pending Changes** and
    apply the queued changes. The customer's service page can then generate a
-   one-time mobile pairing link. Do the same Apply step after suspending,
-   resuming or cancelling to update the running Asterisk configuration.
+   one-time mobile pairing link. AiPBX 1.82.12 or newer disables SIP and ends
+   active calls on suspension or cancellation through the adapter. Apply queued
+   changes after resuming and then pair again. Deleting an order releases its
+   number after previous SIP registrations expire. Retry a deletion if AiPBX
+   reports that registrations are still active.
 
 Try activation twice, one inbound and one outbound call, suspension, resumption
 and cancellation with a test customer before accepting paid orders. The client
 interface issues a fresh pairing link on demand and does not expose the SIP
 password or the PBX API token.
+
+Run the adapter lifecycle checks locally with `php -n tests/lifecycle.php`. The test uses a stub cURL exchange and does not connect to a PBX.

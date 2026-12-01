@@ -13,7 +13,8 @@ final class AiPbxSip
         // Product and order fields can be exposed to the customer. Load the
         // credential from a server-side file outside the document root.
         $file = getenv('CLIENTFENCE_AIPBX_CONFIG') ?: '/etc/clientfence/aipbx-sip.php';
-        $settings = is_readable($file) ? require $file : [];
+        $loaded = is_readable($file) ? require $file : [];
+        $settings = is_array($loaded) ? $loaded : [];
         $url = rtrim((string) ($settings['url'] ?? ''), '/');
         $parts = parse_url($url);
         $token = (string) ($settings['token'] ?? '');
@@ -28,7 +29,7 @@ final class AiPbxSip
 
     public function activate(array $service, array $order): array
     {
-        return $this->_request('PUT', $order);
+        return $this->requireActive($this->_request('PUT', $order));
     }
 
     public function status(array $service, array $order): array
@@ -48,7 +49,7 @@ final class AiPbxSip
 
     public function unsuspend(array $service, array $order): array
     {
-        return $this->_request('POST', $order, '/resume');
+        return $this->requireActive($this->_request('POST', $order, '/resume'));
     }
 
     public function cancel(array $service, array $order): array
@@ -63,12 +64,20 @@ final class AiPbxSip
 
     public function renew(array $service, array $order): array
     {
-        return $this->status($service, $order);
+        return $this->requireActive($this->status($service, $order));
     }
 
     public function delete(array $service, array $order): array
     {
-        return $this->cancel($service, $order);
+        return $this->_request('DELETE', $order);
+    }
+
+    private function requireActive(array $result): array
+    {
+        if (($result['state'] ?? null) !== 'active' || ($result['enabled'] ?? null) !== true) {
+            throw new RuntimeException('The AiPBX SIP service is not active.');
+        }
+        return $result;
     }
 
     private function _request(string $method, array $order, string $action = ''): array
@@ -79,26 +88,55 @@ final class AiPbxSip
         }
 
         $http = curl_init($this->baseUrl . '/api/v1/clientfence/' . $orderId . $action);
+        if ($http === false) {
+            error_log("AiPbxSip {$method} order {$orderId}: curl_init failed");
+            throw new RuntimeException('Could not initialize HTTP client for AiPBX.');
+        }
+
+        $body = '';
+        $oversize = false;
+        $maxBytes = 1048576;
         curl_setopt_array($http, [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => ['Accept: application/json', 'Authorization: Bearer ' . $this->token],
-            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_PROXY => '',
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS_STR => 'https',
             CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_TIMEOUT => 12,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$oversize, $maxBytes): int {
+                if (strlen($body) + strlen($chunk) > $maxBytes) {
+                    $oversize = true;
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
         ]);
-        $body = curl_exec($http);
+        $ok = curl_exec($http);
         $code = (int) curl_getinfo($http, CURLINFO_RESPONSE_CODE);
-        if (!is_string($body)) {
+        if ($ok !== true || $oversize) {
+            $detail = $oversize ? 'response exceeded 1 MB limit' : preg_replace('/[\r\n]+/', ' ', curl_error($http));
+            error_log("AiPbxSip {$method} order {$orderId}: {$detail}");
             throw new RuntimeException('Could not reach AiPBX. Retry this operation.');
         }
         $result = json_decode($body, true);
-        if ($code < 200 || $code >= 300 || empty($result['success']) || !is_array($result['data'] ?? null)) {
+        if ($code < 200 || $code >= 300 || !is_array($result) || empty($result['success']) || !is_array($result['data'] ?? null)) {
+            $errField = is_array($result) ? ($result['error'] ?? ($result['message'] ?? '')) : '';
+            if (is_array($errField)) {
+                $errField = $errField['message'] ?? '';
+            }
+            $upstream = is_string($errField) ? trim(preg_replace('/[\r\n]+/', ' ', substr($errField, 0, 200))) : '';
+            error_log("AiPbxSip {$method} order {$orderId}: HTTP {$code}" . ($upstream !== '' ? " ({$upstream})" : ''));
             $message = match ($code) {
                 401, 403 => 'AiPBX rejected the provisioning credential.',
                 404 => 'AiPBX could not find this service.',
-                409 => 'AiPBX refused the order change. Ask the PBX administrator to review this service.',
+                409 => ($upstream !== '' && str_contains(strtolower($upstream), 'expir'))
+                    ? 'Wait for the old SIP registrations to expire, then retry deletion.'
+                    : 'AiPBX refused the order change. Ask the PBX administrator to review this service.',
+                429 => 'AiPBX rate-limited the request. Retry shortly.',
                 default => 'AiPBX could not complete this order change. Retry or ask the PBX administrator.',
             };
             throw new RuntimeException($message);
