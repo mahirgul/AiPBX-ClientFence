@@ -111,6 +111,19 @@ try {
         verify(str_contains($error->getMessage(), 'registrations to expire'), 'Registration expiry conflict returned wrong error');
     }
 
+    TestExchange::$status = 503;
+    TestExchange::$rawBody = json_encode(['success' => false, 'error' => [
+        'code' => 'CLIENTFENCE_LIVE_SIP_UNCONFIRMED',
+        'details' => ['state' => 'suspended', 'enabled' => false, 'live_sip_deactivation' => 'unconfirmed'],
+    ]], JSON_THROW_ON_ERROR);
+    try {
+        $adapter->suspend([], $order);
+        throw new LogicException('Unconfirmed live SIP deactivation was reported as success');
+    } catch (RuntimeException $error) {
+        verify(str_contains($error->getMessage(), 'disabled in the PBX database'), 'The message omitted the committed order change');
+        verify(str_contains($error->getMessage(), 'live SIP deactivation could not be confirmed'), 'The message omitted the live SIP result');
+    }
+
     TestExchange::$status = 429;
     TestExchange::$rawBody = json_encode(['success' => false, 'error' => ['message' => 'Too fast']], JSON_THROW_ON_ERROR);
     try {

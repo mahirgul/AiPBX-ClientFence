@@ -53,6 +53,11 @@ return [
    number after previous SIP registrations expire. Retry a deletion if AiPBX
    reports that registrations are still active.
 
+If the adapter reports that an order was disabled in the PBX database but live
+SIP deactivation could not be confirmed, retry the same operation. On PBX versions
+that report this condition, the order status endpoint also returns
+`live_sip_deactivation` so an operator can check the result after retrying.
+
 Try activation twice, one inbound and one outbound call, suspension, resumption
 and cancellation with a test customer before accepting paid orders. The client
 interface issues a fresh pairing link on demand and does not expose the SIP

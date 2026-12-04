@@ -130,6 +130,9 @@ final class AiPbxSip
             }
             $upstream = is_string($errField) ? trim(preg_replace('/[\r\n]+/', ' ', substr($errField, 0, 200))) : '';
             error_log("AiPbxSip {$method} order {$orderId}: HTTP {$code}" . ($upstream !== '' ? " ({$upstream})" : ''));
+            if ($code === 503 && ($result['error']['code'] ?? null) === 'CLIENTFENCE_LIVE_SIP_UNCONFIRMED') {
+                throw new RuntimeException('The order was disabled in the PBX database, but live SIP deactivation could not be confirmed. Retry the same operation or contact the PBX administrator.');
+            }
             $message = match ($code) {
                 401, 403 => 'AiPBX rejected the provisioning credential.',
                 404 => 'AiPBX could not find this service.',
